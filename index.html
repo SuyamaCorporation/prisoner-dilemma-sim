@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>囚人のジレンマ シミュレーター</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen p-4">
+<div class="max-w-3xl mx-auto">
+  <h1 class="text-3xl font-bold text-center text-blue-400 mb-1">囚人のジレンマ シミュレーター</h1>
+  <p class="text-center text-gray-400 text-sm mb-6">ゲーム理論 · 繰り返しゲーム · 協調 vs 裏切り</p>
+
+  <!-- 利得マトリクス -->
+  <div class="bg-gray-800 rounded-xl p-4 mb-6">
+    <h2 class="text-lg font-semibold text-blue-300 mb-3">利得マトリクス</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-center text-sm" aria-label="利得マトリクス">
+        <thead>
+          <tr class="text-gray-400">
+            <th class="p-2"></th>
+            <th class="p-2 text-green-400">相手: 協調</th>
+            <th class="p-2 text-red-400">相手: 裏切り</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="p-2 text-green-400 font-semibold">自分: 協調</td>
+            <td class="p-2 bg-green-900/40 rounded">(3, 3) 共同利益</td>
+            <td class="p-2 bg-red-900/40 rounded">(0, 5) カモ</td>
+          </tr>
+          <tr>
+            <td class="p-2 text-red-400 font-semibold">自分: 裏切り</td>
+            <td class="p-2 bg-yellow-900/40 rounded">(5, 0) 搾取成功</td>
+            <td class="p-2 bg-gray-700 rounded">(1, 1) 共倒れ</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 戦略選択 -->
+  <div class="grid grid-cols-2 gap-4 mb-6">
+    <div class="bg-gray-800 rounded-xl p-4">
+      <h2 class="text-sm font-semibold text-gray-400 mb-2">あなたの戦略</h2>
+      <select id="my-strategy" class="w-full bg-gray-700 text-white rounded-lg p-2 text-sm border border-gray-600 focus:border-blue-400 outline-none" aria-label="自分の戦略を選択">
+        <option value="always_cooperate">常に協調</option>
+        <option value="always_defect">常に裏切り</option>
+        <option value="tft" selected>TFT (しっぺ返し)</option>
+        <option value="random">ランダム</option>
+        <option value="grudger">グラジャー(一度裏切られたら永遠に裏切り)</option>
+        <option value="pavlov">パブロフ(前回勝てば協調・負ければ転換)</option>
+      </select>
+    </div>
+    <div class="bg-gray-800 rounded-xl p-4">
+      <h2 class="text-sm font-semibold text-gray-400 mb-2">相手の戦略</h2>
+      <select id="opp-strategy" class="w-full bg-gray-700 text-white rounded-lg p-2 text-sm border border-gray-600 focus:border-blue-400 outline-none" aria-label="相手の戦略を選択">
+        <option value="always_cooperate">常に協調</option>
+        <option value="always_defect" selected>常に裏切り</option>
+        <option value="tft">TFT (しっぺ返し)</option>
+        <option value="random">ランダム</option>
+        <option value="grudger">グラジャー</option>
+        <option value="pavlov">パブロフ</option>
+      </select>
+    </div>
+  </div>
+  <div class="flex items-center gap-4 mb-6">
+    <div class="flex-1 bg-gray-800 rounded-xl p-3">
+      <label class="text-sm text-gray-400">ラウンド数</label>
+      <input id="rounds-input" type="number" value="100" min="10" max="500" class="w-full bg-transparent text-white text-xl font-bold outline-none" aria-label="ラウンド数">
+    </div>
+    <button id="run-btn" class="bg-blue-500 hover:bg-blue-400 text-white font-bold py-3 px-8 rounded-xl transition" aria-label="シミュレーション実行">実行</button>
+  </div>
+
+  <!-- 結果 -->
+  <div id="results" class="hidden">
+    <div class="grid grid-cols-2 gap-4 mb-6">
+      <div class="bg-gray-800 rounded-xl p-4 text-center">
+        <p class="text-gray-400 text-sm mb-1">あなたの総得点</p>
+        <p id="my-total" class="text-4xl font-bold text-blue-400">0</p>
+      </div>
+      <div class="bg-gray-800 rounded-xl p-4 text-center">
+        <p class="text-gray-400 text-sm mb-1">相手の総得点</p>
+        <p id="opp-total" class="text-4xl font-bold text-orange-400">0</p>
+      </div>
+    </div>
+    <div class="bg-gray-800 rounded-xl p-4 mb-4">
+      <h2 class="text-sm font-semibold text-gray-400 mb-2">ラウンドごとの累積スコア</h2>
+      <canvas id="chart" height="120" aria-label="累積スコアグラフ"></canvas>
+    </div>
+    <div class="bg-gray-800 rounded-xl p-4">
+      <h2 class="text-sm font-semibold text-gray-400 mb-2">ラウンド履歴（最新20件）</h2>
+      <div id="history-table" class="text-xs overflow-x-auto"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const strategies = {
+  always_cooperate: (h, i) => 'C',
+  always_defect: (h, i) => 'D',
+  tft: (h, i) => i === 0 ? 'C' : h[i-1].opp,
+  random: () => Math.random() < 0.5 ? 'C' : 'D',
+  grudger: (h, i) => i === 0 ? 'C' : (h.some(r => r.opp === 'D') ? 'D' : 'C'),
+  pavlov: (h, i) => {
+    if (i === 0) return 'C';
+    const last = h[i-1];
+    return (last.me === 'C' && last.opp === 'C') || (last.me === 'D' && last.opp === 'D') ? 'C' : 'D';
+  }
+};
+const payoff = { CC:[3,3], CD:[0,5], DC:[5,0], DD:[1,1] };
+
+document.getElementById('run-btn').addEventListener('click', runSim);
+
+function runSim() {
+  const myStrat = strategies[document.getElementById('my-strategy').value];
+  const oppStrat = strategies[document.getElementById('opp-strategy').value];
+  const rounds = Math.min(500, Math.max(10, parseInt(document.getElementById('rounds-input').value) || 100));
+  const history = [];
+  let myScore = 0, oppScore = 0;
+  const myScores = [], oppScores = [];
+
+  for (let i = 0; i < rounds; i++) {
+    const me = myStrat(history, i);
+    const opp = oppStrat(history, i);
+    const [mp, op] = payoff[me+opp];
+    myScore += mp; oppScore += op;
+    history.push({ me, opp, mp, op });
+    myScores.push(myScore);
+    oppScores.push(oppScore);
+  }
+
+  document.getElementById('my-total').textContent = myScore;
+  document.getElementById('opp-total').textContent = oppScore;
+  document.getElementById('results').classList.remove('hidden');
+
+  drawChart(myScores, oppScores, rounds);
+
+  const recent = history.slice(-20);
+  const rows = recent.map((r,i) => `<tr class="border-b border-gray-700">
+    <td class="px-2 py-1 text-gray-400">${history.length - 20 + i + 1}</td>
+    <td class="px-2 py-1 ${r.me==='C'?'text-green-400':'text-red-400'}">${r.me==='C'?'協調':'裏切り'}</td>
+    <td class="px-2 py-1 ${r.opp==='C'?'text-green-400':'text-red-400'}">${r.opp==='C'?'協調':'裏切り'}</td>
+    <td class="px-2 py-1 text-blue-300">${r.mp}</td>
+    <td class="px-2 py-1 text-orange-300">${r.op}</td>
+  </tr>`).join('');
+  document.getElementById('history-table').innerHTML = `<table class="w-full"><thead><tr class="text-gray-500"><th class="px-2 py-1">#</th><th class="px-2 py-1">自分</th><th class="px-2 py-1">相手</th><th class="px-2 py-1">自得点</th><th class="px-2 py-1">相手得点</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function drawChart(myScores, oppScores, rounds) {
+  const canvas = document.getElementById('chart');
+  const ctx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth || 600;
+  canvas.height = 120;
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0,0,w,h);
+  const maxV = Math.max(...myScores, ...oppScores, 1);
+  ctx.strokeStyle = '#1e40af';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  myScores.forEach((v,i) => {
+    const x = (i/rounds)*w, y = h - (v/maxV)*h*0.9 - 4;
+    i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+  });
+  ctx.stroke();
+  ctx.strokeStyle = '#ea580c';
+  ctx.beginPath();
+  oppScores.forEach((v,i) => {
+    const x = (i/rounds)*w, y = h - (v/maxV)*h*0.9 - 4;
+    i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+  });
+  ctx.stroke();
+  // legend
+  ctx.fillStyle = '#3b82f6'; ctx.fillRect(8,6,16,3); ctx.fillStyle='#fff'; ctx.font='10px sans-serif'; ctx.fillText('あなた',28,12);
+  ctx.fillStyle = '#f97316'; ctx.fillRect(80,6,16,3); ctx.fillStyle='#fff'; ctx.fillText('相手',100,12);
+}
+</script>
+</body>
+</html>
